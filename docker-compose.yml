@@ -1,0 +1,72 @@
+version: "3.9"
+
+# =========================================================
+# Hermes 3 (NousResearch) - Docker Stack
+# Stack: Ollama (model server) + Open WebUI (chat frontend)
+# =========================================================
+
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: hermes-ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_KEEP_ALIVE=24h
+      - OLLAMA_HOST=0.0.0.0
+      - OLLAMA_NUM_PARALLEL=2
+      - OLLAMA_MAX_LOADED_MODELS=2
+    # GPU (NVIDIA RTX 3050) - ENABLED
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: hermes-webui
+    restart: unless-stopped
+    depends_on:
+      - ollama
+    ports:
+      - "3000:8080"
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-change-this-in-env-file}
+      - ENABLE_SIGNUP=true
+      - DEFAULT_USER_ROLE=admin
+      - WEBUI_AUTH=true
+    volumes:
+      - openwebui_data:/app/backend/data
+
+  # Optional: model auto-pull on startup
+  model-init:
+    image: ollama/ollama:latest
+    container_name: hermes-model-init
+    depends_on:
+      ollama:
+        condition: service_started
+    entrypoint: >
+      sh -c "
+      sleep 10 &&
+      OLLAMA_HOST=http://ollama:11434 ollama pull hermes3:latest &&
+      echo 'Hermes 3 model ready.'
+      "
+    restart: "no"
+
+volumes:
+  ollama_data:
+    driver: local
+  openwebui_data:
+    driver: local
